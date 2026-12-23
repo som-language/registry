@@ -1,0 +1,49 @@
+name: update
+
+# Adds what the packages have released. It asks them, rather than being told: a package's own
+# workflow then needs no token for this repository.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+
+jobs:
+  check:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 update.py check
+
+  update:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      # What could be added is, also when a package has something wrong: the run then fails after.
+      - id: update
+        run: python3 update.py
+        continue-on-error: true
+      - run: |
+          git add packages
+          if ! git diff --cached --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "$(git diff --cached --unified=0 | sed -nE 's|^\+\+\+ b/packages/||p; s|^\+([0-9.]+) .*|\1|p' | tr '\n' ' ')"
+            git push
+          fi
+      - if: steps.update.outcome == 'failure'
+        run: exit 1
