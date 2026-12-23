@@ -1,5 +1,4 @@
 repository github.com/som-language/sdl
-needs sdl3
 0.1.0 eff4d4e12b61f9e547f2b1b453be5893d6bd1e1d
 0.1.1 6cb17b952ff7b84cefbcf7fad7263680c8498a4f
 0.2.0 8a5a9ae966d21070dbcd9fb452b52160fc6c605f

@@ -25,8 +25,6 @@ use json
 struct Listed {
     /// `owner/repo`.
     repository: string
-    /// The C libraries its CI installs.
-    needs: string
     /// Oldest first.
     releases: List<Release>
 }
@@ -91,7 +89,7 @@ fn is_repository(text: &string) -> bool {
 /// Reads the file of the package `name`.
 fn read(name: &string, text: &string) -> Listed !{
     if !is_name(name) { fail "a name is small letters, digits and `_`, a letter first" }
-    let mut listed = Listed { repository: "", needs: "", releases: List::empty() }
+    let mut listed = Listed { repository: "", releases: List::empty() }
     for line, i in text.lines() {
         if i == 0 {
             let repository = line.replace(&"repository github.com/", &"")
@@ -99,12 +97,6 @@ fn read(name: &string, text: &string) -> Listed !{
                 fail "the first line is `repository github.com/owner/repo`"
             }
             listed.repository = repository
-            continue
-        }
-        if i == 1 && line.starts_with(&"needs ") {
-            let needs = line.replace(&"needs ", &"")
-            if !made_of(&needs, "{SMALL}{DIGITS}@+._- ") { fail "not C libraries: `{line}`" }
-            listed.needs = needs
             continue
         }
         let words = line.split(&" ")
@@ -202,7 +194,6 @@ fn found_in(name: &string, only: &string, commit: &string) -> json::Value? !{
         [
             member("name", Share::share(name))
             member("repository", Share::share(&listed.repository))
-            member("needs", Share::share(&listed.needs))
             member("commit", new)
             member("version", version)
             member("last", before)

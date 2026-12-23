@@ -83,7 +83,7 @@ jobs:
           persist-credentials: false
       - uses: som-language/.github/setup@main
         with:
-          brew: ${{ matrix.package.needs }}
+          packages: new ${{ matrix.package.last != '' && 'old' || '' }}
       - env:
           NAME: ${{ matrix.package.name }}
           VERSION: ${{ matrix.package.version }}

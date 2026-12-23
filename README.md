@@ -15,12 +15,11 @@ It gets the lowest version that will do for everything in the program that uses 
 
 ## The files
 
-`packages/<name>` is a package: its repository, the C libraries its CI installs, if any, as Homebrew calls them, and
-then a line for each version, oldest first, with the commit it is.
+`packages/<name>` is a package: its repository, and then a line for each version, oldest first, with the
+commit it is. What a version uses, packages and C libraries, is in its own `@package.som`.
 
 ```
 repository github.com/som-language/sdl
-needs sdl3
 0.1.0 eff4d4e12b61f9e547f2b1b453be5893d6bd1e1d
 0.1.1 6cb17b952ff7b84cefbcf7fad7263680c8498a4f
 ```
