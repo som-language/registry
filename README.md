@@ -15,19 +15,37 @@ It gets the lowest version that will do for everything in the program that uses 
 
 ## The files
 
-`packages/<name>` is a package: its repository, then a line for each version, oldest first, with the
-commit it is.
+`packages/<name>` is a package: its repository, the C libraries its CI installs, if any, as Homebrew calls them, and
+then a line for each version, oldest first, with the commit it is.
 
 ```
-repository github.com/som-language/wgpu
-0.1.0 2b920d09e7db391feda49ce02a05076d5d80f79c
+repository github.com/som-language/sdl
+needs sdl3
+0.1.0 eff4d4e12b61f9e547f2b1b453be5893d6bd1e1d
+0.1.1 6cb17b952ff7b84cefbcf7fad7263680c8498a4f
 ```
 
-Lines are only ever added. A version is its commit, not its tag, which could be moved.
+Versions are only ever added, and only by the registry. `changes/<name>/<version>.md` is what changed in each.
+
+## Versions
+
+A package doesn't say what version it is: it has no number to raise and no tags to make. Each commit on its `main` that passes its CI and changes its code becomes a version here, whose number
+is worked out from what changed in what it lets others use (`som api`):
+
+| What changed | 0.x | From 1.0 on |
+|---|---|---|
+| Something was changed or taken away | 0.3.1 → 0.4.0 | 1.3.1 → 2.0.0 |
+| Something was added | 0.3.1 → 0.3.2 | 1.3.1 → 1.4.0 |
+| Only how it does it | 0.3.1 → 0.3.2 | 1.3.1 → 1.3.2 |
+
+The version is the registry's; a release on GitHub is only for people to read. The shared CI makes one for each version
+the registry has of its package.
+
+So a program that asks for `0.3` can always be given a later 0.3.x. A change that isn't ready for that goes on
+another branch, which a program can use by `git("github.com/owner/repo", "branch")`.
 
 ## Adding a package
 
-Open a pull request with a file for it that has only the `repository` line. The name is the first's to
-ask for it, and the one its `@package.som` gives. Its releases are found by their tags, when
-one is made or within a quarter of an hour: the ones made by som's release action, `Somfic/som/action`, which works out the version from what
-changed in the package's API.
+Open a pull request with a file for it, without versions. The name is the first's to ask for it, and the one
+its `@package.som` gives. Its CI is a workflow called `ci.yaml` that runs on `main`; som-language's own share
+[one](https://github.com/som-language/.github).

@@ -1,20 +1,26 @@
 name: update
+# A package's CI waits for the run it started, which it finds by this.
+run-name: update ${{ inputs.repository }} ${{ inputs.commit }}
 
-# Adds what the packages have released. A package's release starts it, if som-language's
-# REGISTRY_TOKEN lets it; the others are found on the quarter of an hour.
+# Makes versions of what the packages have on `main`. A package's CI starts it for the commit it
+# passed, if som-language's REGISTRY_TOKEN lets it; the others are found on the quarter of an hour.
 on:
   schedule:
     - cron: "*/15 * * * *"
   push:
     branches: [main]
-  workflow_dispatch:
   pull_request:
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: Only this package's, owner/repo
+        default: ""
+      commit:
+        description: And the commit of it that passed its CI
+        default: ""
 
 permissions:
   contents: read
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
 
 jobs:
   check:
@@ -25,25 +31,98 @@ jobs:
         with:
           fetch-depth: 0
       - run: python3 update.py check
+        env:
+          GH_TOKEN: ${{ github.token }}
 
-  update:
+  find:
     if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      found: ${{ steps.find.outputs.found }}
+    steps:
+      - uses: actions/checkout@v7
+      # What's new of the others is made a version of, also when one package has something wrong.
+      - id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ inputs.repository }}
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          only=()
+          if [ -n "$REPOSITORY" ]; then only=("$REPOSITORY" "$COMMIT"); fi
+          status=0
+          found=$(python3 update.py find "${only[@]}") || status=$?
+          echo "found=$found" | tee -a "$GITHUB_OUTPUT"
+          exit $status
+
+  # This compiles the package's code, so it can only read, and what it says is only believed of itself.
+  version:
+    name: ${{ matrix.package.name }}
+    needs: find
+    if: ${{ !cancelled() && needs.find.outputs.found != '' && needs.find.outputs.found != '[]' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        package: ${{ fromJSON(needs.find.outputs.found) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.package.repository }}
+          ref: ${{ matrix.package.commit }}
+          path: new
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        if: matrix.package.last != ''
+        with:
+          repository: ${{ matrix.package.repository }}
+          ref: ${{ matrix.package.last }}
+          path: old
+          persist-credentials: false
+      - uses: som-language/.github/setup@main
+        with:
+          brew: ${{ matrix.package.needs }}
+      - env:
+          NAME: ${{ matrix.package.name }}
+          VERSION: ${{ matrix.package.version }}
+        run: ./version.sh "$NAME" "$PWD/$NAME.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: version-${{ matrix.package.name }}
+          path: ${{ matrix.package.name }}.json
+
+  add:
+    needs: [find, version]
+    if: ${{ !cancelled() && needs.find.outputs.found != '' && needs.find.outputs.found != '[]' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      # What could be added is, also when a package has something wrong: the run then fails after.
-      - id: update
-        run: python3 update.py
-        continue-on-error: true
-      - run: |
-          git add packages
-          if ! git diff --cached --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git commit -m "$(git diff --cached --unified=0 | sed -nE 's|^\+\+\+ b/packages/||p; s|^\+([0-9.]+) .*|\1|p' | tr '\n' ' ')"
-            git push
-          fi
-      - if: steps.update.outcome == 'failure'
-        run: exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: version-*
+          path: ${{ runner.temp }}/versions
+          merge-multiple: true
+      - env:
+          FOUND: ${{ needs.find.outputs.found }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/versions"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # Another run may have pushed since: on top of that, what's still new.
+          for _ in 1 2 3 4 5; do
+            git fetch --quiet origin "$GITHUB_REF_NAME"
+            git reset --quiet --hard FETCH_HEAD
+            added=$(python3 update.py add "$RUNNER_TEMP/versions")
+            echo "$added"
+            git add packages changes
+            if git diff --cached --quiet; then exit 0; fi
+            git commit --quiet -m "$(echo "$added" | grep -v ':' | paste -sd, - | sed 's/,/, /g')"
+            if git push --quiet origin "HEAD:$GITHUB_REF_NAME"; then exit 0; fi
+            sleep 3
+          done
+          exit 1
