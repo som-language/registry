@@ -1,0 +1,302 @@
+//! What the registry's workflow does with the files in `packages/`.
+//!
+//!     som run update.som -- find                          what the packages have that's new, for the next job
+//!     som run update.som -- find <repository> <commit>    only that one's, at a commit its CI passed
+//!     som run update.som -- add <folder>                  adds the versions worked out, a JSON file each
+//!     som run update.som -- check                         checks a pull request's files against `origin/main`
+//!
+//! A version isn't the package's to say. One is made of a commit of `main` that passed the package's CI and changed
+//! something a program gets, and which number it has is worked out from what changed in the API since the last
+//! (`version.sh`).
+
+use som::io
+use json
+
+/// What a program gets of a package: a change to anything else is no version.
+@const CODE: [string; 9] = [".som", ".c", ".cc", ".cpp", ".cxx", ".h", ".hpp", ".js", ".patch"]
+
+/// What a release's text can hold, with room to spare.
+@const MOST_CHANGES: usize = 100000
+
+/// GitHub lists no more of the files that changed.
+@const MOST_FILES: usize = 300
+
+/// What a file in `packages/` says.
+struct Listed {
+    /// `owner/repo`.
+    repository: string
+    /// The C libraries its CI installs.
+    needs: string
+    /// Oldest first.
+    releases: List<Release>
+}
+
+struct Release { version: Version, commit: string }
+
+@Copy @Eq
+struct Version { major: u32, minor: u32, patch: u32 }
+
+impl Version {
+    fn read(text: &string) -> Version? {
+        let parts = text.split(&".")
+        if parts.len != 3 return none
+        Version { major: number(parts.get(0)?)?, minor: number(parts.get(1)?)?, patch: number(parts.get(2)?)? }
+    }
+
+    fn after(self, other: Version) -> bool {
+        if self.major != other.major return self.major > other.major
+        if self.minor != other.minor return self.minor > other.minor
+        self.patch > other.patch
+    }
+}
+
+impl Display for Version {
+    prop display_len: usize = .text().len
+    fn display(&self, to: *u8) = .text().display(to)
+}
+
+impl Version {
+    fn text(&self) -> string = "{.major}.{.minor}.{.patch}"
+}
+
+@const DIGITS = "0123456789"
+@const SMALL = "abcdefghijklmnopqrstuvwxyz"
+@const LARGE = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+/// Whether `text` has something in it, and only characters of `allowed`.
+fn made_of(text: &string, allowed: string) -> bool {
+    for c in text.chars() {
+        if !allowed.contains(&"{c}") return false
+    }
+    text.len > 0
+}
+
+/// A number written with digits alone.
+fn number(text: &string) -> u32? = if made_of(text, DIGITS) u32::parse(Share::share(text)) else none
+
+fn is_commit(text: &string) -> bool = text.len == 40 && made_of(text, "{DIGITS}abcdef")
+
+/// Small letters, digits and `_`, a letter first.
+fn is_name(text: &string) -> bool = made_of(text, "{SMALL}{DIGITS}_") && made_of(&(text.slice(0, 1) else ""), SMALL)
+
+/// `owner/repo`.
+fn is_repository(text: &string) -> bool {
+    let parts = text.split(&"/")
+    for part in &parts {
+        if !made_of(part, "{SMALL}{LARGE}{DIGITS}._-") return false
+    }
+    parts.len == 2
+}
+
+/// Reads the file of the package `name`.
+fn read(name: &string, text: &string) -> Listed !{
+    if !is_name(name) { fail "a name is small letters, digits and `_`, a letter first" }
+    let mut listed = Listed { repository: "", needs: "", releases: List::empty() }
+    for line, i in text.lines() {
+        if i == 0 {
+            let repository = line.replace(&"repository github.com/", &"")
+            if !line.starts_with(&"repository github.com/") || !is_repository(&repository) {
+                fail "the first line is `repository github.com/owner/repo`"
+            }
+            listed.repository = repository
+            continue
+        }
+        if i == 1 && line.starts_with(&"needs ") {
+            let needs = line.replace(&"needs ", &"")
+            if !made_of(&needs, "{SMALL}{DIGITS}@+._- ") { fail "not C libraries: `{line}`" }
+            listed.needs = needs
+            continue
+        }
+        let words = line.split(&" ")
+        let version = Version::read(words.get(0) else &"") else fail "not a version and its commit: `{line}`"
+        let commit = Share::share(words.get(1) else fail "not a version and its commit: `{line}`")
+        if words.len != 2 || !is_commit(&commit) { fail "not a version and its commit: `{line}`" }
+        let before = last(&listed.releases)
+        if before {
+            if !version.after(before.version) { fail "{version} comes after {before.version}" }
+        }
+        listed.releases.push(Release { version, commit })
+    }
+    if listed.repository == "" { fail "the first line is `repository github.com/owner/repo`" }
+    listed
+}
+
+fn last(releases: &List<Release>) -> &Release? = if releases.len == 0 none else releases.get(releases.len - 1)
+
+/// What GitHub's API says at `path`.
+fn ask(path: string) -> json::Value !{
+    let said = io::Process::run("gh", ["api", Share::share(&path)])?
+    if !said.ok { fail "GitHub didn't answer {path}" }
+    json::parse(&said.text)?
+}
+
+/// The text `key` of `value` is, or none of it.
+fn text_of(value: &json::Value, key: string) -> string = Share::share(value.get_str(key) else return "")
+
+/// The commit to make a version of, if there's one: `commit`, or if that's empty the last of `main` that passed.
+fn new_commit(listed: &Listed, commit: &string) -> string? !{
+    let repository = &listed.repository
+    let mut new = ""
+    if commit.len > 0 {
+        let where = ask("repos/{repository}/compare/main...{commit}")?
+        let status = text_of(&where, "status")
+        if status != "identical" && status != "behind" { fail "{commit} isn't on `main`" }
+        new = Share::share(commit)
+    } else {
+        let passed = ask(
+            "repos/{repository}/actions/workflows/ci.yaml/runs?branch=main&event=push&status=success&per_page=1"
+        )?
+        let runs = passed.get("workflow_runs") else fail "GitHub said nothing of its runs"
+        let run = runs.at(0) else return none
+        new = Share::share(run.get_str("head_sha") else fail "GitHub said a run without its commit")
+    }
+    let from = last(&listed.releases) else return new
+    let where = ask("repos/{repository}/compare/{from.commit}...{new}")?
+    let status = text_of(&where, "status")
+    if status == "diverged" { fail "{new} doesn't come after {from.version}: was its history rewritten?" }
+    if status != "ahead" return none
+    let files = where.get("files") else return none
+    for i in 0..files.len {
+        let file = files.at(i) else continue
+        let name = file.get_str("filename") else continue
+        for end in &CODE { if name.ends_with(end) return new }
+    }
+    if files.len >= MOST_FILES new else none
+}
+
+/// Says that something's wrong with a package, as GitHub shows it.
+fn wrong<T: Display>(name: &string, why: T) { println("::error::{name}: {why}") }
+
+/// Writes what's new, of the package in the repository `only` at `commit`, or if they're empty of them all, as `found=[…]` for the workflow's next job. Whether all went well: one package that's
+/// wrong doesn't keep the others from being updated.
+fn find(only: string, commit: string) -> bool !{
+    let mut well = true
+    let mut found: List<json::Value> = List::empty()
+    for name in io::read_dir("packages")? {
+        let new = found_in(&name, &only, &commit) else e => {
+            wrong(&name, e)
+            well = false
+            continue
+        }
+        if new { found.push(new) }
+    }
+    let text = "found={json::Value::Array(found).to_string()}\n"
+    print(Share::share(&text))
+    let into: string? = io::get_env("GITHUB_OUTPUT")
+    if into {
+        let mut file = io::File::append(into)?
+        file.write(text)?
+    }
+    well
+}
+
+/// What's new of the package `name`, as the next job is given it.
+fn found_in(name: &string, only: &string, commit: &string) -> json::Value? !{
+    let listed = read(name, &io::File::read("packages/{name}")?)?
+    if only.len > 0 && *only != listed.repository return none
+    let new = new_commit(&listed, commit)? else return none
+    let from = last(&listed.releases)
+    let version = if from "{from.version}" else ""
+    let before = if from Share::share(&from.commit) else ""
+    json::Value::Object(
+        [
+            member("name", Share::share(name))
+            member("repository", Share::share(&listed.repository))
+            member("needs", Share::share(&listed.needs))
+            member("commit", new)
+            member("version", version)
+            member("last", before)
+        ]
+    )
+}
+
+fn member(key: string, value: string) -> json::Member = json::Member { key, value: json::Value::Text(value) }
+
+/// Adds the versions worked out in `folder`, of the packages and commits `$FOUND` says and no other: working one out
+/// compiled the package's own code, so what it says is only believed about itself.
+fn add(folder: string) -> !{
+    let given: string? = io::get_env("FOUND")
+    let found = json::parse(&given else fail "$FOUND says nothing")?
+    for i in 0..found.len {
+        let item = found.at(i) else continue
+        let name = item.get_str("name") else fail "$FOUND has a package without a name"
+        let commit = item.get_str("commit") else fail "$FOUND has no commit of {name}"
+        let before = text_of(item, "last")
+        let made = "{folder}/{name}.json"
+        if !io::File::exists(Share::share(&made)) { continue }
+        let said = json::parse(&io::File::read(made)?)?
+        let version = said.get_str("version") else fail "{name}: no version was worked out"
+        let path = "packages/{name}"
+        let text = io::File::read(Share::share(&path))?
+        let listed = read(name, &text)?
+        let from = last(&listed.releases)
+        let had = if from Share::share(&from.commit) else ""
+        if had != before {
+            println("{name}: another run was first")
+            continue
+        }
+        let text = "{text.trim_end()}\n{version} {commit}\n"
+        read(name, &text)?
+        io::File::write(path, text)?
+        if !io::Process::run("mkdir", ["-p", "changes/{name}"])?.ok { fail "couldn't make changes/{name}" }
+        let changes = text_of(&said, "changes")
+        io::File::write("changes/{name}/{version}.md", changes.slice(0, changes.len.min(MOST_CHANGES)) else "")?
+        println("{name} {version}")
+    }
+}
+
+/// Whether a pull request leaves every version as it is, and adds none.
+fn check() -> bool !{
+    let mut well = true
+    let files = io::read_dir("packages")?
+    let had = io::Process::run("git", ["ls-tree", "--name-only", "origin/main:packages"])?.text.lines()
+    for name in &had {
+        if !files.iter().any(file => *file == *name) {
+            wrong(name, "a package that's been published stays")
+            well = false
+        }
+    }
+    for name in &files {
+        let there = had.iter().any(other => *other == *name)
+        checked(name, there) else e => {
+            wrong(name, e)
+            well = false
+        }
+    }
+    well
+}
+
+fn checked(name: &string, there: bool) -> !{
+    let listed = read(name, &io::File::read("packages/{name}")?)?
+    let mut before: List<Release> = List::empty()
+    if there { before = read(name, &io::Process::run("git", ["show", "origin/main:packages/{name}"])?.text)?.releases }
+    let mut same = before.len == listed.releases.len
+    for release, i in &listed.releases {
+        let was = before.get(i) else break
+        if was.version != release.version || was.commit != release.commit { same = false }
+    }
+    if !same { fail "versions are added by the registry, not by hand" }
+    let _package = ask("repos/{listed.repository}/contents/@package.som")?
+}
+
+fn main() -> !{
+    let given = io::args()
+    let word = (i: usize) => {
+        let word = given.get(i)
+        if word Share::share(word) else ""
+    }
+    let does = word(1)
+    let mut well = true
+    if does == "find" && given.len == 2 {
+        well = find("", "")?
+    } else if does == "find" && given.len == 4 && is_commit(&word(3)) {
+        well = find(word(2), word(3))?
+    } else if does == "add" && given.len == 3 {
+        add(word(2))?
+    } else if does == "check" && given.len == 2 {
+        well = check()?
+    } else {
+        fail "say what to do: `find`, `find <repository> <commit>`, `add <folder>` or `check`"
+    }
+    if !well { io::exit(1) }
+}

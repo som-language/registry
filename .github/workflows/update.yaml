@@ -30,7 +30,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: python3 update.py check
+      - uses: som-language/.github/setup@main
+      - run: som run update.som -- check
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -41,6 +42,7 @@ jobs:
       found: ${{ steps.find.outputs.found }}
     steps:
       - uses: actions/checkout@v7
+      - uses: som-language/.github/setup@main
       # What's new of the others is made a version of, also when one package has something wrong.
       - id: find
         env:
@@ -50,10 +52,7 @@ jobs:
         run: |
           only=()
           if [ -n "$REPOSITORY" ]; then only=("$REPOSITORY" "$COMMIT"); fi
-          status=0
-          found=$(python3 update.py find "${only[@]}") || status=$?
-          echo "found=$found" | tee -a "$GITHUB_OUTPUT"
-          exit $status
+          som run update.som -- find "${only[@]}"
 
   # This compiles the package's code, so it can only read, and what it says is only believed of itself.
   version:
@@ -102,6 +101,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
+      - uses: som-language/.github/setup@main
       - uses: actions/download-artifact@v4
         with:
           pattern: version-*
@@ -117,7 +117,7 @@ jobs:
           for _ in 1 2 3 4 5; do
             git fetch --quiet origin "$GITHUB_REF_NAME"
             git reset --quiet --hard FETCH_HEAD
-            added=$(python3 update.py add "$RUNNER_TEMP/versions")
+            added=$(som run update.som -- add "$RUNNER_TEMP/versions")
             echo "$added"
             git add packages changes
             if git diff --cached --quiet; then exit 0; fi
