@@ -31,7 +31,7 @@ jobs:
         with:
           fetch-depth: 0
       - uses: som-language/.github/setup@main
-      - run: som run update.som check
+      - run: som run update.som -- check
         env:
           GH_TOKEN: ${{ github.token }}
 
@@ -52,7 +52,7 @@ jobs:
         run: |
           only=()
           if [ -n "$REPOSITORY" ]; then only=("$REPOSITORY" "$COMMIT"); fi
-          som run update.som find "${only[@]}"
+          som run update.som -- find "${only[@]}"
 
   # This compiles the package's code, so it can only read, and what it says is only believed of itself.
   version:
@@ -117,7 +117,7 @@ jobs:
           for _ in 1 2 3 4 5; do
             git fetch --quiet origin "$GITHUB_REF_NAME"
             git reset --quiet --hard FETCH_HEAD
-            added=$(som run update.som add "$RUNNER_TEMP/versions")
+            added=$(som run update.som -- add "$RUNNER_TEMP/versions")
             echo "$added"
             git add packages changes
             if git diff --cached --quiet; then exit 0; fi

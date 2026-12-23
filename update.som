@@ -1,9 +1,9 @@
 //! What the registry's workflow does with the files in `packages/`.
 //!
-//!     som run update.som find                          what the packages have that's new, for the next job
-//!     som run update.som find <repository> <commit>    only that one's, at a commit its CI passed
-//!     som run update.som add <folder>                  adds the versions worked out, a JSON file each
-//!     som run update.som check                         checks a pull request's files against `origin/main`
+//!     som run update.som -- find                          what the packages have that's new, for the next job
+//!     som run update.som -- find <repository> <commit>    only that one's, at a commit its CI passed
+//!     som run update.som -- add <folder>                  adds the versions worked out, a JSON file each
+//!     som run update.som -- check                         checks a pull request's files against `origin/main`
 //!
 //! A version isn't the package's to say. One is made of a commit of `main` that passed the package's CI and changed
 //! something a program gets, and which number it has is worked out from what changed in the API since the last
