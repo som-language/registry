@@ -1,7 +1,7 @@
 name: update
 
-# Adds what the packages have released. It asks them, rather than being told: a package's own
-# workflow then needs no token for this repository.
+# Adds what the packages have released. A package's release starts it, if som-language's
+# REGISTRY_TOKEN lets it; the others are found on the quarter of an hour.
 on:
   schedule:
     - cron: "*/15 * * * *"

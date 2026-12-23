@@ -28,6 +28,6 @@ Lines are only ever added. A version is its commit, not its tag, which could be 
 ## Adding a package
 
 Open a pull request with a file for it that has only the `repository` line. The name is the first's to
-ask for it, and the one its `@package.som` gives. Its releases are found every quarter of an hour, by
-their tags: the ones made by som's release action, `Somfic/som/action`, which works out the version from what
+ask for it, and the one its `@package.som` gives. Its releases are found by their tags, when
+one is made or within a quarter of an hour: the ones made by som's release action, `Somfic/som/action`, which works out the version from what
 changed in the package's API.
