@@ -9,8 +9,9 @@ name=$1 out=$2
 api="$PWD/api.txt"
 changes="$PWD/changes.md"
 
-# C code is compiled first, as `som api` needs its libraries. A package's own `build` isn't run.
-(cd new && som build .)
+# C code is compiled first, as `som api` needs its libraries. $SOM_ACCEPT is of `som-language/.github/setup`.
+accept=${SOM_ACCEPT:-}
+(cd new && som build $accept .)
 said=$(cd new && som package . | sed -n 's/^name //p')
 if [ "$said" != "$name" ]; then
   echo "::error::its @package.som calls it $said, not $name"
@@ -20,7 +21,7 @@ fi
 if [ -z "$VERSION" ]; then
   version=0.1.0
   echo "The first version." > "$changes"
-elif (cd old && som build . && som release bump . --file "$api" --at "$VERSION") > /dev/null; then
+elif (cd old && som build $accept . && som release bump . --file "$api" --at "$VERSION") > /dev/null; then
   version=$(cd new && som release bump . --file "$api" --dry)
   (cd new && som release changelog . --file "$api") > "$changes"
   if [ ! -s "$changes" ]; then echo "No changes to the API or to som code: to C code or scripts." > "$changes"; fi
