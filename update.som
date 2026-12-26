@@ -157,7 +157,7 @@ fn new_commit(listed: &Listed, commit: &string) -> string? !{
 }
 
 /// Says that something's wrong with a package, as GitHub shows it.
-fn wrong<T: Display>(name: &string, why: T) { println("::error::{name}: {why}") }
+fn wrong<T is Display>(name: &string, why: T) { println("::error::{name}: {why}") }
 
 /// Writes what's new, of the package in the repository `only` at `commit`, or if they're empty of them all, as `found=[…]` for the workflow's next job. Whether all went well: one package that's
 /// wrong doesn't keep the others from being updated.
