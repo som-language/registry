@@ -50,7 +50,7 @@ impl Version {
 
 impl Display for Version {
     prop display_len: usize = .text().len
-    fn display(&self, to: *u8) = .text().display(to)
+    fn display(&self, to: *[u8]) = .text().display(to)
 }
 
 impl Version {

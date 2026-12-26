@@ -1,2 +1,2 @@
 # the commit each git package is fetched at: `som package update` fetches them anew
-github.com/som-language/json main e40e18c0a90f4ab319e7b5278989ccd7daf1c143
+github.com/som-language/json main 6f867bb777f0f4439e276786d562434a2e74bf84
