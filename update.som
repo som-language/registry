@@ -35,13 +35,13 @@ struct Release { version: Version, commit: string }
 struct Version { major: u32, minor: u32, patch: u32 }
 
 impl Version {
-    fn read(text: &string) -> Version? {
+    fn read(text: &string) -> Self? {
         let parts = text.split(&".")
         if parts.len != 3 return none
-        Version { major: number(parts.get(0)?)?, minor: number(parts.get(1)?)?, patch: number(parts.get(2)?)? }
+        Self { major: number(parts.get(0)?)?, minor: number(parts.get(1)?)?, patch: number(parts.get(2)?)? }
     }
 
-    fn after(self, other: Version) -> bool {
+    fn after(self, other: Self) -> bool {
         if self.major != other.major return self.major > other.major
         if self.minor != other.minor return self.minor > other.minor
         self.patch > other.patch
@@ -87,7 +87,7 @@ fn is_repository(text: &string) -> bool {
 }
 
 /// Reads the file of the package `name`.
-fn read(name: &string, text: &string) -> Listed !{
+fn read(name: &string, text: &string) -> Listed! {
     if !is_name(name) { fail "a name is small letters, digits and `_`, a letter first" }
     let mut listed = Listed { repository: "", releases: List::empty() }
     for line, i in text.lines() {
@@ -116,7 +116,7 @@ fn read(name: &string, text: &string) -> Listed !{
 fn last(releases: &List<Release>) -> &Release? = if releases.len == 0 none else releases.get(releases.len - 1)
 
 /// What GitHub's API says at `path`.
-fn ask(path: string) -> json::Value !{
+fn ask(path: string) -> json::Value! {
     let said = io::Process::run("gh", ["api", Share::share(&path)])?
     if !said.ok { fail "GitHub didn't answer {path}" }
     json::parse(&said.text)?
@@ -126,7 +126,7 @@ fn ask(path: string) -> json::Value !{
 fn text_of(value: &json::Value, key: string) -> string = Share::share(value.get_str(key) else return "")
 
 /// The commit to make a version of, if there's one: `commit`, or if that's empty the last of `main` that passed.
-fn new_commit(listed: &Listed, commit: &string) -> string? !{
+fn new_commit(listed: &Listed, commit: &string) -> string?! {
     let repository = &listed.repository
     let mut new = ""
     if commit.len > 0 {
@@ -157,11 +157,11 @@ fn new_commit(listed: &Listed, commit: &string) -> string? !{
 }
 
 /// Says that something's wrong with a package, as GitHub shows it.
-fn wrong<T is Display>(name: &string, why: T) { println("::error::{name}: {why}") }
+fn wrong<T is Display>(name: &string, why: T) { io::println("::error::{name}: {why}") }
 
 /// Writes what's new, of the package in the repository `only` at `commit`, or if they're empty of them all, as `found=[…]` for the workflow's next job. Whether all went well: one package that's
 /// wrong doesn't keep the others from being updated.
-fn find(only: string, commit: string) -> bool !{
+fn find(only: string, commit: string) -> bool! {
     let mut well = true
     let mut found: List<json::Value> = List::empty()
     for name in io::read_dir("packages")? {
@@ -173,7 +173,7 @@ fn find(only: string, commit: string) -> bool !{
         if new { found.push(new) }
     }
     let text = "found={json::Value::Array(found).to_string()}\n"
-    print(Share::share(&text))
+    io::print(Share::share(&text))
     let into: string? = io::get_env("GITHUB_OUTPUT")
     if into {
         let mut file = io::File::append(into)?
@@ -183,7 +183,7 @@ fn find(only: string, commit: string) -> bool !{
 }
 
 /// What's new of the package `name`, as the next job is given it.
-fn found_in(name: &string, only: &string, commit: &string) -> json::Value? !{
+fn found_in(name: &string, only: &string, commit: &string) -> json::Value?! {
     let listed = read(name, &io::File::read("packages/{name}")?)?
     if only.len > 0 && *only != listed.repository return none
     let new = new_commit(&listed, commit)? else return none
@@ -205,7 +205,7 @@ fn member(key: string, value: string) -> json::Member = json::Member { key, valu
 
 /// Adds the versions worked out in `folder`, of the packages and commits `$FOUND` says and no other: working one out
 /// compiled the package's own code, so what it says is only believed about itself.
-fn add(folder: string) -> !{
+fn add(folder: string) -> ! {
     let given: string? = io::get_env("FOUND")
     let found = json::parse(&given else fail "$FOUND says nothing")?
     for i in 0..found.len {
@@ -223,7 +223,7 @@ fn add(folder: string) -> !{
         let from = last(&listed.releases)
         let had = if from Share::share(&from.commit) else ""
         if had != before {
-            println("{name}: another run was first")
+            io::println("{name}: another run was first")
             continue
         }
         let text = "{text.trim_end()}\n{version} {commit}\n"
@@ -232,12 +232,12 @@ fn add(folder: string) -> !{
         if !io::Process::run("mkdir", ["-p", "changes/{name}"])?.ok { fail "couldn't make changes/{name}" }
         let changes = text_of(&said, "changes")
         io::File::write("changes/{name}/{version}.md", changes.slice(0, changes.len.min(MOST_CHANGES)) else "")?
-        println("{name} {version}")
+        io::println("{name} {version}")
     }
 }
 
 /// Whether a pull request leaves every version as it is, and adds none.
-fn check() -> bool !{
+fn check() -> bool! {
     let mut well = true
     let files = io::read_dir("packages")?
     let had = io::Process::run("git", ["ls-tree", "--name-only", "origin/main:packages"])?.text.lines()
@@ -257,7 +257,7 @@ fn check() -> bool !{
     well
 }
 
-fn checked(name: &string, there: bool) -> !{
+fn checked(name: &string, there: bool) -> ! {
     let listed = read(name, &io::File::read("packages/{name}")?)?
     let mut before: List<Release> = List::empty()
     if there { before = read(name, &io::Process::run("git", ["show", "origin/main:packages/{name}"])?.text)?.releases }
@@ -270,7 +270,7 @@ fn checked(name: &string, there: bool) -> !{
     let _package = ask("repos/{listed.repository}/contents/@package.som")?
 }
 
-fn main() -> !{
+fn main() -> ! {
     let given = io::args()
     let word = (i: usize) => {
         let word = given.get(i)
