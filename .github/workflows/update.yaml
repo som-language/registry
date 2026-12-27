@@ -72,18 +72,18 @@ jobs:
         with:
           repository: ${{ matrix.package.repository }}
           ref: ${{ matrix.package.commit }}
-          path: new
+          path: new/${{ matrix.package.name }}
           persist-credentials: false
       - uses: actions/checkout@v7
         if: matrix.package.last != ''
         with:
           repository: ${{ matrix.package.repository }}
           ref: ${{ matrix.package.last }}
-          path: old
+          path: old/${{ matrix.package.name }}
           persist-credentials: false
       - uses: som-language/.github/setup@main
         with:
-          packages: new ${{ matrix.package.last != '' && 'old' || '' }}
+          packages: new/${{ matrix.package.name }} ${{ matrix.package.last != '' && format('old/{0}', matrix.package.name) || '' }}
       - env:
           NAME: ${{ matrix.package.name }}
           VERSION: ${{ matrix.package.version }}
